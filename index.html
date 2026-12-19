@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0e10">
+<meta name="robots" content="noindex,nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Garage</title>
+<style>
+html,body{margin:0;height:100%;background:#0d0e10;color:#eceff3;font:16px/1.45 "Bahnschrift","Segoe UI",Roboto,system-ui,sans-serif;color-scheme:dark}
+body{display:grid;place-items:center;padding:20px;background:radial-gradient(800px 480px at 85% -10%,rgba(229,136,63,.18),transparent 60%),#0d0e10}
+.box{width:min(380px,100%);padding:26px;border-radius:22px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);backdrop-filter:blur(20px)}
+.mk{width:44px;height:44px;border-radius:13px;background:linear-gradient(135deg,#f0a566,#b3571d);display:grid;place-items:center;margin-bottom:14px}
+h1{font-size:1.35rem;margin:0 0 6px} p{margin:0 0 16px;color:#98a1ac}
+label{display:block;font-size:.85rem;color:#98a1ac;margin-bottom:6px}
+input{width:100%;box-sizing:border-box;height:48px;padding:0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.12);background:rgba(0,0,0,.3);color:inherit;font:inherit}
+input:focus{outline:2px solid #e5883f;border-color:transparent}
+button{width:100%;height:50px;margin-top:14px;border:0;border-radius:12px;background:linear-gradient(180deg,#f0a566,#e5883f);color:#1a0f06;font:inherit;font-weight:650;cursor:pointer}
+button:disabled{opacity:.6}
+#msg{min-height:1.4em;margin-top:12px;font-size:.9rem;color:#ef6a5b}
+</style>
+</head>
+<body>
+<form class="box" id="f" autocomplete="off">
+  <div class="mk"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1a0f06" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></div>
+  <h1>Garage</h1><p id="sub">Passphrase eingeben, um die Daten zu entschlüsseln.</p>
+  <div id="pw"><label for="p">Passphrase</label><input id="p" type="password" autocomplete="current-password" required></div>
+  <button id="go" type="submit">Entsperren</button><div id="msg" role="alert"></div>
+</form>
+<script src="crypto.js"></script>
+<script>
+(async function(){
+  const $=s=>document.querySelector(s), msg=t=>$("#msg").textContent=t||"";
+  if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+  let blobText=null;
+  async function getEnc(){
+    const r=await fetch("app.enc",{cache:"no-store"});
+    if(!r.ok)throw new Error("app.enc nicht gefunden ("+r.status+")");
+    return r.text();
+  }
+  async function start(key){
+    const b=await GarageCrypto.decryptJson(blobText,key);
+    const realFetch=window.fetch.bind(window);
+    window.fetch=function(u,o){
+      if(String(u).indexOf("daten/daten.json")>-1)return Promise.resolve(new Response(JSON.stringify(b.daten),{status:200,headers:{"Content-Type":"application/json"}}));
+      if(String(u).indexOf("daten/thumbs.json")>-1)return Promise.resolve(b.thumbs?new Response(JSON.stringify(b.thumbs),{status:200,headers:{"Content-Type":"application/json"}}):new Response("",{status:404}));
+      return realFetch(u,o);
+    };
+    document.open();document.write(b.html);document.close();
+  }
+  try{blobText=await getEnc()}catch(e){msg(e.message);$("#go").disabled=true;return}
+  const k=await GarageCrypto.loadKey();
+  if(k){try{await start(k);return}catch(e){/* Schlüssel passt nicht mehr, neu abfragen */}}
+  $("#f").addEventListener("submit",async ev=>{
+    ev.preventDefault();msg("");$("#go").disabled=true;$("#go").textContent="Entschlüssele …";
+    try{
+      const key=await GarageCrypto.deriveKey($("#p").value);
+      await GarageCrypto.decryptJson(blobText,key);
+      await GarageCrypto.saveKey(key);
+      await start(key);
+    }catch(e){msg("Passphrase passt nicht oder die Datei ist beschädigt.");$("#go").disabled=false;$("#go").textContent="Entsperren"}
+  });
+  $("#p").focus();
+})();
+</script>
+</body>
+</html>

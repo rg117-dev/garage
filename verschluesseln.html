@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Garage: Daten verschlüsseln</title>
+<style>
+body{margin:0;padding:24px;background:#0d0e10;color:#eceff3;font:16px/1.5 "Segoe UI",Roboto,system-ui,sans-serif;color-scheme:dark}
+main{max-width:560px;margin:0 auto}
+h1{font-size:1.4rem} .card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:16px;padding:18px;margin:14px 0}
+label{display:block;margin:10px 0 6px;color:#98a1ac;font-size:.9rem}
+input[type=file],input[type=password]{width:100%;box-sizing:border-box;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.3);color:inherit;font:inherit}
+button{margin-top:16px;height:48px;padding:0 22px;border:0;border-radius:12px;background:linear-gradient(180deg,#f0a566,#e5883f);color:#1a0f06;font:inherit;font-weight:650;cursor:pointer}
+#out{margin-top:12px;min-height:1.4em} .err{color:#ef6a5b} .ok{color:#4cc38a} .mu{color:#98a1ac;font-size:.9rem}
+</style>
+</head>
+<body><main>
+<h1>Garage: Daten verschlüsseln</h1>
+<p class="mu">Dieses Werkzeug läuft nur in deinem Browser. Nichts wird hochgeladen. Es erzeugt die Datei <b>app.enc</b>, die ins GitHub-Repository kommt. Die Passphrase kennst nur du, sie steht im Passwortmanager.</p>
+<div class="card">
+  <label for="h">dashboard.html (die App)</label><input id="h" type="file" accept=".html">
+  <label for="d">daten.json (die Daten)</label><input id="d" type="file" accept=".json">
+  <label for="t">thumbs.json (Vorschaubilder der Galerie, optional)</label><input id="t" type="file" accept=".json">
+  <label for="p1">Passphrase (mindestens 12 Zeichen)</label><input id="p1" type="password" autocomplete="new-password">
+  <label for="p2">Passphrase wiederholen</label><input id="p2" type="password" autocomplete="new-password">
+  <button id="go">app.enc erzeugen</button><div id="out" role="status"></div>
+</div>
+<p class="mu">Wichtig: dashboard.html, daten.json und thumbs.json bleiben auf deinem PC und kommen nicht ins Repository. Veröffentlicht werden nur app.enc und die Hüllendateien.</p>
+</main>
+<script src="crypto.js"></script>
+<script>
+const $=s=>document.querySelector(s), out=(t,c)=>{const o=$("#out");o.textContent=t;o.className=c||""};
+$("#go").onclick=async()=>{
+  try{
+    const hf=$("#h").files[0], df=$("#d").files[0], p=$("#p1").value;
+    if(!hf||!df)return out("Bitte beide Dateien wählen.","err");
+    if(p.length<12)return out("Die Passphrase ist zu kurz (mindestens 12 Zeichen).","err");
+    if(p!==$("#p2").value)return out("Die Passphrasen stimmen nicht überein.","err");
+    const html=await hf.text(), daten=JSON.parse(await df.text());
+    const tf=$("#t").files[0]; let thumbs=null; if(tf){thumbs=JSON.parse(await tf.text()); if(!thumbs||typeof thumbs!=="object"||Array.isArray(thumbs))return out("thumbs.json hat nicht das erwartete Format.","err")}
+    if(!html.includes("<head>")||!html.includes("daten/daten.json"))return out("dashboard.html sieht nicht wie die Garage-App aus.","err");
+    if(!daten.meta||!daten.fahrzeuge||daten.meta.format!=="garage-1")return out("daten.json hat nicht das Format garage-1.","err");
+    out("Verschlüssele …");
+    const key=await GarageCrypto.deriveKey(p);
+    const txt=await GarageCrypto.encryptJson(thumbs?{html,daten,thumbs}:{html,daten},key);
+    await GarageCrypto.decryptJson(txt,key); // Gegenprobe
+    const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([txt],{type:"application/octet-stream"}));a.download="app.enc";a.click();
+    out("app.enc erstellt und gegengeprüft ("+Math.round(txt.length/1024)+" KB).","ok");
+  }catch(e){out("Fehler: "+e.message,"err")}
+};
+</script>
+</body></html>
